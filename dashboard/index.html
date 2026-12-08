@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>MPC Playback Lab</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="page-header">
+    <div>
+      <h1>MPC Playback Lab</h1>
+      <p>Play the Rust voice, replay the MPC1000 firmware, and compare a Live III mixdown.</p>
+    </div>
+    <button id="run-all" class="primary">Run all automated checks</button>
+  </header>
+  <main>
+    <nav aria-label="Sections">
+      <a href="#rust">Rust A01</a>
+      <a href="#stock">MPC1000 firmware</a>
+      <a href="#live">Live III</a>
+    </nav>
+    <section id="rust">
+      <header class="section-header">
+        <div><h2>MPC1000 A01 in Rust</h2><p>A single stereo voice with the measured attack and end fade.</p></div>
+        <button class="secondary" data-run="rust">Run Rust tests</button>
+      </header>
+      <div class="panel play-panel">
+        <div>
+          <label for="fixture">Test signal</label>
+          <select id="fixture">
+            <option value="original">Original A01 probe</option>
+            <option value="attack">Attack transients</option>
+            <option value="sweep">Full 16-bit amplitude sweep</option>
+            <option value="fade">End fade with separate ramps</option>
+            <option value="together">End fade with aligned ramps</option>
+            <option value="short">Short end fade</option>
+          </select>
+          <button class="pad" id="strike" aria-label="Play A01 through the Rust renderer">
+            <span>A01</span><span>Play Rust voice</span>
+          </button>
+          <p id="strike-result" class="result" role="status"></p>
+          <details class="own-wav">
+            <summary>Play your own WAV</summary>
+            <label for="own-audio">Stereo 44.1 kHz PCM16, up to 24 MB</label>
+            <input id="own-audio" type="file" accept=".wav,audio/wav,audio/x-wav">
+          </details>
+        </div>
+        <div class="audition">
+          <div><h3>Input</h3><audio id="input-audio" controls preload="none" src="media/original-input.wav"></audio></div>
+          <div><h3>Stock emulator capture</h3><audio id="reference-audio" controls preload="none" src="media/original-reference.wav"></audio></div>
+          <div><h3>Rust capture</h3><audio id="rust-audio" controls preload="none" aria-label="Rust capture" hidden></audio><p id="rust-empty" class="result">Play A01 or run the Rust tests.</p></div>
+        </div>
+      </div>
+      <p class="result" role="status" data-status="rust">Ready to render and compare all six fixtures.</p>
+      <a href="rust-source.zip" download>Rust source and fixtures</a>
+    </section>
+    <section id="stock">
+      <header class="section-header">
+        <div><h2>MPC1000 stock firmware</h2><p>OS 2.13 in the SH7727 emulator.</p></div>
+        <button class="secondary" data-run="firmware">Replay firmware tests</button>
+      </header>
+      <div class="panel split">
+        <div class="shot"><img src="media/mpc1000.png" alt="MPC1000 test bench running stock OS 2.13"></div>
+        <div class="details">
+          <button class="primary" data-run="open-mpc1000">Open MPC1000 simulator</button>
+          <p class="result" role="status" data-status="open-mpc1000"></p>
+          <ol>
+            <li>After boot, hold <kbd>M</kbd> and press <kbd>2</kbd> for Load. Hold <kbd>F5</kbd> to preview PROBE.WAV.</li>
+            <li>Press <kbd>F6</kbd> to load it, then <kbd>F5</kbd> to keep it. Leave the popup’s assignment at its default.</li>
+            <li>Press <kbd>Home</kbd>. Hold <kbd>M</kbd> and press <kbd>7</kbd> for Program.</li>
+            <li>Press <kbd>1</kbd>, <kbd>↓</kbd>, then <kbd>]</kbd> once to assign the sample. Return to Main with <kbd>Home</kbd> and strike <kbd>1</kbd>.</li>
+          </ol>
+        </div>
+      </div>
+      <p class="result" role="status" data-status="firmware">Ready to boot and recapture preview, pad playback, and the fade.</p>
+      <div id="fresh" hidden><label for="fresh-audio">Fresh firmware fade capture</label><audio id="fresh-audio" controls preload="none"></audio></div>
+      <a href="simulator-source.zip" download>MPC1000 simulator source</a>
+    </section>
+    <section id="live">
+      <header class="section-header">
+        <div><h2>Live III one-pad mixdown</h2><p>Stock 3.10.1 guest and the saved Onepad project.</p></div>
+        <button class="secondary" data-run="live-repeat">Check saved repeat export</button>
+      </header>
+      <div class="panel split">
+        <div class="shot"><img src="media/live.png" alt="Live III firmware running in QEMU"></div>
+        <div class="details">
+          <button class="primary" data-run="open-live">Open Live III emulator</button>
+          <p class="result" role="status" data-status="open-live"></p>
+          <ol>
+            <li>In Browser → Places → MPCREF, load Onepad.xpj.</li>
+            <li>Choose Save → Audio Mixdown. Export bar 1 only, stereo Out 1/2, WAV 24-bit at 44.1 kHz.</li>
+            <li>Set audio tail to zero. Turn off separate tracks, main inserts and project preview.</li>
+            <li>In the guest, save <strong>DEMO.WAV</strong> to the root of MPCREF. Close its window, then compare the guest export below.</li>
+          </ol>
+        </div>
+      </div>
+      <p class="result" role="status" data-status="live-repeat">Ready to compare the two saved Audio Mixdown exports.</p>
+      <details>
+        <summary>Audition the prepared Live III recordings</summary>
+        <div class="audio-grid">
+          <div><h3>Source</h3><audio controls preload="none" src="media/jack-input.wav"></audio></div>
+          <div><h3>QEMU browser audition</h3><audio controls preload="none" src="media/audition.wav"></audio></div>
+          <div><h3>Onboard Audio Mixdown reference</h3><audio controls preload="none" src="media/mixdown.wav"></audio></div>
+        </div>
+      </details>
+      <div class="panel comparison">
+        <div><h3>Guest export</h3><button class="secondary" data-run="guest-export">Compare DEMO.WAV</button><p class="result" role="status" data-status="guest-export"></p></div>
+        <div>
+          <h3>Physical Live III export</h3>
+          <p>Use the saved project and the same settings on your unit. Choose the complete WAV from frame zero.</p>
+          <label class="file-control" for="hardware">Choose hardware WAV</label>
+          <input id="hardware" type="file" accept=".wav,audio/wav,audio/x-wav">
+          <p id="hardware-result" class="result" role="status"></p>
+        </div>
+      </div>
+      <a href="project.zip" download>Onepad project and exact settings</a>
+      <span class="divider">·</span>
+      <a href="media/mixdown.wav" download="Onepad-emulator-mixdown.wav">Reference WAV</a>
+    </section>
+  </main>
+  <footer>
+    <p>The MPC1000 tests cover the validated digital playback cases. The Live III comparison uses the guest’s saved mixdown as its reference. Physical-unit parity can be checked with your own export.</p>
+    <span id="run-location"></span>
+  </footer>
+</body>
+</html>

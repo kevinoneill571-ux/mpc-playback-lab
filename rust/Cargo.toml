@@ -1,0 +1,7 @@
+[package]
+name = "mpc1000-a01"
+version = "0.2.0"
+edition = "2021"
+description = "MPC1000 A01 reference playback path"
+
+[dependencies]
