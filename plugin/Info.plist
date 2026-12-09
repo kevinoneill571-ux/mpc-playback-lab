@@ -7,8 +7,8 @@
     <key>CFBundleDisplayName</key><string>MPC1000 A01</string>
     <key>CFBundleExecutable</key><string>MPC1000A01</string>
     <key>CFBundlePackageType</key><string>BNDL</string>
-    <key>CFBundleVersion</key><string>2</string>
-    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>CFBundleVersion</key><string>3</string>
+    <key>CFBundleShortVersionString</key><string>0.2.1</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>AudioComponents</key>
     <array><dict>
@@ -18,7 +18,7 @@
         <key>manufacturer</key><string>MpLb</string>
         <key>subtype</key><string>A001</string>
         <key>type</key><string>aumu</string>
-        <key>version</key><integer>131072</integer>
+        <key>version</key><integer>131073</integer>
         <key>sandboxSafe</key><true/>
     </dict></array>
 </dict>

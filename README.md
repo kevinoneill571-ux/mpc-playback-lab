@@ -10,7 +10,7 @@ The app writes recordings, comparisons and logs under `~/Library/Application Sup
 
 ## Build the Ableton Live instrument
 
-The Apple Silicon Audio Unit supports one-shot playback, up to 16 slices per WAV, and 16 pads on MIDI notes 36–51. The editor shows the waveform, supports manual markers and equal slicing, and lets you assign each pad individually or in order. Live stores the loaded sample and pad map in the set.
+The Apple Silicon Audio Unit supports one-shot playback, up to 16 slices per audio file, and 16 pads on MIDI notes 36–51. The editor shows the waveform, supports manual markers and equal slicing, and lets you assign each pad individually or in order. Live stores the loaded sample and pad map in the set.
 
 On macOS 15 or later, use Apple Command Line Tools, Rust, and the [Apple AudioUnit SDK](https://github.com/apple/AudioUnitSDK). Build from the repository root.
 
@@ -23,7 +23,7 @@ ditto "/tmp/MPC1000 A01.component" "$HOME/Library/Audio/Plug-Ins/Components/MPC1
 auval -v aumu A001 MpLb
 ```
 
-Enable Audio Units v2 in Live and place **MPC1000 A01** on a MIDI track. Click the device's wrench to open the editor. Load a mono or stereo WAV up to 60 seconds. Click the waveform to split at a marker or Option-click a marker to remove it. For equal divisions, choose a slice count, click **Equal Slices** and then **Assign in Order**.
+Enable Audio Units v2 in Live and place **MPC1000 A01** on a MIDI track. Click the device's wrench to open the editor. Drop a mono or stereo audio file up to 60 seconds on the waveform, or use **Load Audio…**. Common formats include WAV, AIFF, FLAC, MP3 and M4A. Loading a new sample starts a fresh slice map. Click the waveform to split at a marker or Option-click a marker to remove it. For equal divisions, choose a slice count, click **Equal Slices** and then **Assign in Order**.
 
 Run the Rust reference tests with `cargo test --manifest-path rust/Cargo.toml --all-features --locked`. The validated 44.1 kHz comparisons cover the A01 playback path. The chop workflow uses that renderer on each selected region.
 

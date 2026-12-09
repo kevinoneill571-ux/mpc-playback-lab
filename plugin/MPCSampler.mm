@@ -465,10 +465,92 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     Chops layout;
 }
 @property(copy) void (^editMarker)(CGFloat fraction, BOOL remove);
+@property(copy) BOOL (^importAudio)(NSURL* url);
+@property(copy) void (^showStatus)(NSString* status);
+@property(readonly, getter=isReceivingFile) BOOL receivingFile;
 @end
 
-@implementation MPCWaveformView
+@implementation MPCWaveformView {
+    BOOL _dropTarget;
+    BOOL _receivingFile;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        NSArray* types = [@[NSPasteboardTypeFileURL] arrayByAddingObjectsFromArray:NSFilePromiseReceiver.readableDraggedTypes];
+        [self registerForDraggedTypes:types];
+    }
+    return self;
+}
+
 - (BOOL)isFlipped { return YES; }
+
+- (void)highlightDrop:(BOOL)highlighted {
+    if (_dropTarget == highlighted) return;
+    _dropTarget = highlighted;
+    [self setNeedsDisplay:YES];
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    const BOOL accept = !_receivingFile && self.importAudio &&
+        (sender.draggingSourceOperationMask & NSDragOperationCopy) &&
+        sender.draggingPasteboard.pasteboardItems.count == 1;
+    [self highlightDrop:accept];
+    return accept ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    [self highlightDrop:NO];
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    [self highlightDrop:NO];
+    if (_receivingFile || !self.importAudio) return NO;
+    NSPasteboard* pasteboard = sender.draggingPasteboard;
+    if (pasteboard.pasteboardItems.count != 1) return NO;
+
+    NSArray<NSURL*>* urls = [pasteboard readObjectsForClasses:@[NSURL.class]
+        options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    if (urls.count) return urls.count == 1 && self.importAudio(urls.firstObject);
+
+    NSArray<NSFilePromiseReceiver*>* promises = [pasteboard readObjectsForClasses:@[NSFilePromiseReceiver.class] options:nil];
+    if (promises.count != 1 || promises.firstObject.fileTypes.count != 1) {
+        if (self.showStatus) self.showStatus(@"Drop one audio file at a time.");
+        return NO;
+    }
+
+    NSURL* destination = [NSFileManager.defaultManager.temporaryDirectory
+        URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    if (![NSFileManager.defaultManager createDirectoryAtURL:destination
+        withIntermediateDirectories:NO attributes:nil error:nil]) {
+        if (self.showStatus) self.showStatus(@"The dropped file could not be received.");
+        return NO;
+    }
+
+    _receivingFile = YES;
+    if (self.showStatus) self.showStatus(@"Receiving audio…");
+    __weak MPCWaveformView* weakSelf = self;
+    NSFilePromiseReceiver* receiver = promises.firstObject;
+    __block NSUInteger pending = 1;
+    __block BOOL singleFile = YES;
+    [receiver receivePromisedFilesAtDestination:destination options:@{} operationQueue:NSOperationQueue.mainQueue
+        reader:^(NSURL* url, NSError* error) {
+            MPCWaveformView* view = weakSelf;
+            if (singleFile && !error) {
+                if (view.importAudio) view.importAudio(url);
+            } else if (view.showStatus) {
+                view.showStatus(singleFile ? @"The dropped file could not be received." : @"Drop one audio file at a time.");
+            }
+            if (--pending == 0) {
+                if (view) view->_receivingFile = NO;
+                [NSFileManager.defaultManager removeItemAtURL:destination error:nil];
+            }
+        }];
+    pending = std::max(NSUInteger(1), receiver.fileNames.count);
+    singleFile = pending == 1;
+    return YES;
+}
 
 - (void)drawRect:(NSRect)dirtyRect {
     const auto rect = self.bounds;
@@ -484,6 +566,12 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     }
     [[NSColor colorWithSRGBRed:.36 green:.69 blue:.58 alpha:1] setStroke];
     [wave stroke];
+    if (_dropTarget) {
+        [NSColor.systemOrangeColor setStroke];
+        auto* outline = [NSBezierPath bezierPathWithRect:NSInsetRect(rect, 1, 1)];
+        outline.lineWidth = 2;
+        [outline stroke];
+    }
     if (!layout.frames) return;
     NSDictionary* attributes = @{
         NSForegroundColorAttributeName: NSColor.systemOrangeColor,
@@ -551,20 +639,22 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     [layout addArrangedSubview:_sample];
     [_sample.widthAnchor constraintLessThanOrEqualToAnchor:layout.widthAnchor].active = YES;
 
-    NSButton* open = [NSButton buttonWithTitle:@"Load WAV…" target:self action:@selector(loadSample:)];
+    NSButton* open = [NSButton buttonWithTitle:@"Load Audio…" target:self action:@selector(loadSample:)];
     NSButton* hit = [NSButton buttonWithTitle:@"▶  Play A01" target:self action:@selector(playPad:)];
     NSStackView* actions = [NSStackView stackViewWithViews:@[open, hit]];
     actions.spacing = 10;
     [layout addArrangedSubview:actions];
 
-    _wave = [[MPCWaveformView alloc] init];
-    _wave.accessibilityLabel = @"Sample waveform and slice markers";
+    _wave = [[MPCWaveformView alloc] initWithFrame:NSZeroRect];
+    _wave.accessibilityLabel = @"Sample waveform, audio drop target, and slice markers";
     [_wave.heightAnchor constraintEqualToConstant:114].active = YES;
     [layout addArrangedSubview:_wave];
     [_wave.widthAnchor constraintEqualToAnchor:layout.widthAnchor].active = YES;
     __weak MPC1000A01View* weakSelf = self;
     _wave.editMarker = ^(CGFloat fraction, BOOL remove) { [weakSelf editMarker:fraction remove:remove]; };
-    [layout addArrangedSubview:[NSTextField labelWithString:@"Click the waveform to split. Option-click a marker to remove it."]];
+    _wave.importAudio = ^BOOL(NSURL* url) { return [weakSelf importAudio:url]; };
+    _wave.showStatus = ^(NSString* status) { [weakSelf showStatus:status]; };
+    [layout addArrangedSubview:[NSTextField labelWithString:@"Drop audio here. Click to split. Option-click to remove a marker."]];
 
     _division = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_division addItemsWithTitles:@[@"2 slices", @"4 slices", @"8 slices", @"16 slices"]];
@@ -718,17 +808,38 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     [self writeChops:map];
 }
 
+- (void)showStatus:(NSString*)status {
+    _status.stringValue = status;
+}
+
+- (BOOL)importAudio:(NSURL*)audioURL {
+    if (!audioURL.isFileURL) return NO;
+    const BOOL scoped = [audioURL startAccessingSecurityScopedResource];
+    CFURLRef url = (__bridge CFURLRef)audioURL;
+    const auto status = AudioUnitSetProperty(_unit, loadFile, kAudioUnitScope_Global, 0, &url, sizeof(url));
+    if (scoped) [audioURL stopAccessingSecurityScopedResource];
+    if (status == noErr) {
+        _selectedPad = 0;
+        [self refresh];
+        [self showStatus:@"Sample loaded. Click the waveform to start chopping."];
+        return YES;
+    }
+    if (status == kAudioUnitErr_TooManyFramesToProcess) {
+        [self showStatus:@"That sample exceeds the 60-second limit."];
+    } else {
+        [self showStatus:@"Choose a readable mono or stereo audio file, such as WAV, AIFF, FLAC or MP3."];
+    }
+    return NO;
+}
+
 - (void)loadSample:(id)sender {
+    if (_wave.isReceivingFile) return;
     NSOpenPanel* panel = [NSOpenPanel openPanel];
-    panel.allowedContentTypes = @[UTTypeWAV];
+    panel.allowedContentTypes = @[UTTypeAudio];
     panel.canChooseDirectories = NO;
     panel.allowsMultipleSelection = NO;
     void (^load)(NSModalResponse) = ^(NSModalResponse answer) {
-        if (answer != NSModalResponseOK) return;
-        CFURLRef url = (__bridge CFURLRef)panel.URL;
-        const auto status = AudioUnitSetProperty(self->_unit, loadFile, kAudioUnitScope_Global, 0, &url, sizeof(url));
-        self->_status.stringValue = status == noErr ? @"Sample loaded." : @"Choose a mono or stereo WAV up to 60 seconds.";
-        [self refresh];
+        if (answer == NSModalResponseOK) [self importAudio:panel.URL];
     };
     if (self.window) [panel beginSheetModalForWindow:self.window completionHandler:load];
     else [panel beginWithCompletionHandler:load];
