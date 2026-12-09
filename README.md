@@ -23,7 +23,7 @@ ditto "/tmp/MPC1000 A01.component" "$HOME/Library/Audio/Plug-Ins/Components/MPC1
 auval -v aumu A001 MpLb
 ```
 
-Enable Audio Units v2 in Live and place **MPC1000 A01** on a MIDI track. Click the device's wrench to open the editor. Drop a mono or stereo audio file up to 60 seconds on the waveform, or use **Load Audio…**. Common formats include WAV, AIFF, FLAC, MP3 and M4A. Loading a new sample starts a fresh slice map. Click the waveform to split at a marker or Option-click a marker to remove it. For equal divisions, choose a slice count, click **Equal Slices** and then **Assign in Order**.
+Enable Audio Units v2 in Live and place **MPC1000 A01** on a MIDI track. Click the device's wrench to open the editor. Drop a mono or stereo audio file up to 60 seconds on the waveform, or use **Load Audio…**. Common formats include WAV, AIFF, FLAC, MP3 and M4A. **Float Waveform** opens the same waveform in a window that stays visible when switching to a sample browser such as Splice Desktop. Drops work when the source provides a local audio file or a macOS file promise. Loading a new sample starts a fresh slice map. Click the waveform to split at a marker or Option-click a marker to remove it. For equal divisions, choose a slice count, click **Equal Slices** and then **Assign in Order**.
 
 Run the Rust reference tests with `cargo test --manifest-path rust/Cargo.toml --all-features --locked`. The validated 44.1 kHz comparisons cover the A01 playback path. The chop workflow uses that renderer on each selected region.
 

@@ -54,6 +54,25 @@ struct Chops {
     }
 };
 using Waveform = std::array<float, waveBins>;
+// Legacy file drags carry an array of absolute paths in one pasteboard item.
+NSString* const legacyFileList = @"NSFilenamesPboardType";
+
+NSArray<NSURL*>* droppedFiles(NSPasteboard* pasteboard) {
+    NSArray<NSURL*>* urls = [pasteboard readObjectsForClasses:@[NSURL.class]
+        options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    if (urls.count) return urls;
+
+    id legacy = [pasteboard propertyListForType:legacyFileList];
+    if ([legacy isKindOfClass:NSArray.class]) {
+        NSMutableArray<NSURL*>* files = [NSMutableArray array];
+        for (id entry in legacy) {
+            if (![entry isKindOfClass:NSString.class] || ![entry hasPrefix:@"/"]) return @[];
+            [files addObject:[NSURL fileURLWithPath:entry]];
+        }
+        return files;
+    }
+    return @[];
+}
 
 Waveform peaks(const std::vector<Frame>& pcm) {
     Waveform wave {};
@@ -466,6 +485,7 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
 }
 @property(copy) void (^editMarker)(CGFloat fraction, BOOL remove);
 @property(copy) BOOL (^importAudio)(NSURL* url);
+@property(copy) BOOL (^canStartDrop)(void);
 @property(copy) void (^showStatus)(NSString* status);
 @property(readonly, getter=isReceivingFile) BOOL receivingFile;
 @end
@@ -478,7 +498,8 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        NSArray* types = [@[NSPasteboardTypeFileURL] arrayByAddingObjectsFromArray:NSFilePromiseReceiver.readableDraggedTypes];
+        NSArray* types = [@[NSPasteboardTypeFileURL, NSPasteboardTypeURL, legacyFileList]
+            arrayByAddingObjectsFromArray:NSFilePromiseReceiver.readableDraggedTypes];
         [self registerForDraggedTypes:types];
     }
     return self;
@@ -493,11 +514,20 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    const BOOL accept = !_receivingFile && self.importAudio &&
-        (sender.draggingSourceOperationMask & NSDragOperationCopy) &&
-        sender.draggingPasteboard.pasteboardItems.count == 1;
-    [self highlightDrop:accept];
-    return accept ? NSDragOperationCopy : NSDragOperationNone;
+    const auto mask = sender.draggingSourceOperationMask;
+    auto operation = NSDragOperationNone;
+    NSPasteboard* board = sender.draggingPasteboard;
+    const BOOL singleItem = board.pasteboardItems.count <= 1;
+    const BOOL hasFile = [board availableTypeFromArray:@[NSPasteboardTypeFileURL, legacyFileList]] != nil;
+    const BOOL hasLocalURL = [board availableTypeFromArray:@[NSPasteboardTypeURL]] && droppedFiles(board).count == 1;
+    const BOOL hasPromise = [board availableTypeFromArray:NSFilePromiseReceiver.readableDraggedTypes] != nil;
+    if (self.canStartDrop && self.canStartDrop() && singleItem && (hasFile || hasLocalURL || hasPromise)) {
+        if (mask & NSDragOperationCopy) operation = NSDragOperationCopy;
+        else if (mask & NSDragOperationGeneric) operation = NSDragOperationGeneric;
+        else if (mask & NSDragOperationLink) operation = NSDragOperationLink;
+    }
+    [self highlightDrop:operation != NSDragOperationNone];
+    return operation;
 }
 
 - (void)draggingExited:(id<NSDraggingInfo>)sender {
@@ -506,12 +536,11 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     [self highlightDrop:NO];
-    if (_receivingFile || !self.importAudio) return NO;
+    if (!self.canStartDrop || !self.canStartDrop()) return NO;
     NSPasteboard* pasteboard = sender.draggingPasteboard;
-    if (pasteboard.pasteboardItems.count != 1) return NO;
+    if (pasteboard.pasteboardItems.count > 1) return NO;
 
-    NSArray<NSURL*>* urls = [pasteboard readObjectsForClasses:@[NSURL.class]
-        options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    NSArray<NSURL*>* urls = droppedFiles(pasteboard);
     if (urls.count) return urls.count == 1 && self.importAudio(urls.firstObject);
 
     NSArray<NSFilePromiseReceiver*>* promises = [pasteboard readObjectsForClasses:@[NSFilePromiseReceiver.class] options:nil];
@@ -606,6 +635,9 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     NSTextField* _status;
     NSMutableArray<NSSlider*>* _sliders;
     MPCWaveformView* _wave;
+    MPCWaveformView* _floatingWave;
+    NSPanel* _wavePanel;
+    NSTextField* _floatingStatus;
     NSPopUpButton* _division;
     NSPopUpButton* _assignment;
     NSMutableArray<NSButton*>* _pads;
@@ -641,7 +673,8 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
 
     NSButton* open = [NSButton buttonWithTitle:@"Load Audio…" target:self action:@selector(loadSample:)];
     NSButton* hit = [NSButton buttonWithTitle:@"▶  Play A01" target:self action:@selector(playPad:)];
-    NSStackView* actions = [NSStackView stackViewWithViews:@[open, hit]];
+    NSButton* floatWave = [NSButton buttonWithTitle:@"Float Waveform" target:self action:@selector(floatWaveform:)];
+    NSStackView* actions = [NSStackView stackViewWithViews:@[open, hit, floatWave]];
     actions.spacing = 10;
     [layout addArrangedSubview:actions];
 
@@ -650,10 +683,7 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     [_wave.heightAnchor constraintEqualToConstant:114].active = YES;
     [layout addArrangedSubview:_wave];
     [_wave.widthAnchor constraintEqualToAnchor:layout.widthAnchor].active = YES;
-    __weak MPC1000A01View* weakSelf = self;
-    _wave.editMarker = ^(CGFloat fraction, BOOL remove) { [weakSelf editMarker:fraction remove:remove]; };
-    _wave.importAudio = ^BOOL(NSURL* url) { return [weakSelf importAudio:url]; };
-    _wave.showStatus = ^(NSString* status) { [weakSelf showStatus:status]; };
+    [self connectWaveform:_wave];
     [layout addArrangedSubview:[NSTextField labelWithString:@"Drop audio here. Click to split. Option-click to remove a marker."]];
 
     _division = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
@@ -708,6 +738,47 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     return self;
 }
 
+- (void)connectWaveform:(MPCWaveformView*)wave {
+    __weak MPC1000A01View* weakSelf = self;
+    wave.editMarker = ^(CGFloat fraction, BOOL remove) { [weakSelf editMarker:fraction remove:remove]; };
+    wave.importAudio = ^BOOL(NSURL* url) { return [weakSelf importAudio:url]; };
+    wave.canStartDrop = ^BOOL { return [weakSelf canStartDrop]; };
+    wave.showStatus = ^(NSString* status) { [weakSelf showStatus:status]; };
+}
+
+- (void)dealloc {
+    [_wavePanel orderOut:nil];
+}
+
+- (void)floatWaveform:(id)sender {
+    if (!_wavePanel) {
+        _wavePanel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 500, 172)
+            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+            backing:NSBackingStoreBuffered defer:NO];
+        _wavePanel.title = @"MPC1000 Waveform";
+        _wavePanel.floatingPanel = YES;
+        _wavePanel.hidesOnDeactivate = NO;
+        _wavePanel.releasedWhenClosed = NO;
+        _wavePanel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        _wavePanel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary;
+        NSView* content = _wavePanel.contentView;
+        _floatingWave = [[MPCWaveformView alloc] initWithFrame:NSMakeRect(12, 42, 476, 118)];
+        _floatingWave.accessibilityLabel = @"Floating sample waveform and audio drop target";
+        [content addSubview:_floatingWave];
+        [self connectWaveform:_floatingWave];
+        _floatingStatus = [NSTextField labelWithString:@""];
+        _floatingStatus.frame = NSMakeRect(12, 10, 476, 22);
+        _floatingStatus.lineBreakMode = NSLineBreakByTruncatingTail;
+        [content addSubview:_floatingStatus];
+        [_wavePanel center];
+    }
+    _floatingWave->layout = _wave->layout;
+    _floatingWave->peaks = _wave->peaks;
+    [_floatingWave setNeedsDisplay:YES];
+    _floatingStatus.stringValue = _sample.stringValue;
+    [_wavePanel makeKeyAndOrderFront:nil];
+}
+
 - (void)refresh {
     CFStringRef title = nullptr;
     UInt32 size = sizeof(title);
@@ -716,6 +787,7 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     }
     UInt32 waveSize = sizeof(Waveform);
     AudioUnitGetProperty(_unit, waveform, kAudioUnitScope_Global, 0, &_wave->peaks, &waveSize);
+    if (_floatingWave) _floatingWave->peaks = _wave->peaks;
     [self refreshChops];
     for (NSSlider* slider in _sliders) {
         AudioUnitParameterValue value = 0;
@@ -729,6 +801,10 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     UInt32 size = sizeof(Chops);
     if (AudioUnitGetProperty(_unit, chops, kAudioUnitScope_Global, 0, &_wave->layout, &size) != noErr) return;
     [_wave setNeedsDisplay:YES];
+    if (_floatingWave) {
+        _floatingWave->layout = _wave->layout;
+        [_floatingWave setNeedsDisplay:YES];
+    }
     const auto& current = _wave->layout;
     [_assignment removeAllItems];
     [_assignment addItemWithTitle:_selectedPad == 0 ? @"Whole sample" : @"Unassigned"];
@@ -810,6 +886,7 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
 
 - (void)showStatus:(NSString*)status {
     _status.stringValue = status;
+    _floatingStatus.stringValue = status.length ? status : _sample.stringValue;
 }
 
 - (BOOL)importAudio:(NSURL*)audioURL {
@@ -832,8 +909,12 @@ AUSDK_COMPONENT_ENTRY(ausdk::AUMusicDeviceFactory, MPCSampler)
     return NO;
 }
 
+- (BOOL)canStartDrop {
+    return !_wave.isReceivingFile && !_floatingWave.isReceivingFile;
+}
+
 - (void)loadSample:(id)sender {
-    if (_wave.isReceivingFile) return;
+    if (![self canStartDrop]) return;
     NSOpenPanel* panel = [NSOpenPanel openPanel];
     panel.allowedContentTypes = @[UTTypeAudio];
     panel.canChooseDirectories = NO;
