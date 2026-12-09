@@ -1,4 +1,4 @@
-use mpc1000_a01::{capture, wav};
+use mpc1000_a01::{capture, capture_with_strike, wav, PadStrike};
 
 fn assert_reference(input: &[u8], reference: &[u8], frames: usize) {
     let input = wav::read_input(input).unwrap();
@@ -72,4 +72,15 @@ fn short_end_fade_matches_through_the_last_nonzero_output_frame() {
     assert_eq!(sample.len(), 256);
     assert_eq!(capture(&sample, 290, 546).last(), Some([10_125, -10_125]));
     assert_reference(input, reference, 18_667);
+}
+
+#[test]
+fn soft_strike_matches_through_the_attack_and_fade() {
+    let input = wav::read_input(include_bytes!("../fixtures/end-fade.wav")).unwrap();
+    let reference = include_bytes!("../fixtures/strike-32-reference.wav");
+    let strike = PadStrike::new(32).unwrap();
+    let mut rendered = Vec::new();
+
+    wav::write_capture(&mut rendered, capture_with_strike(&input, 290, 18_667, strike)).unwrap();
+    assert_eq!(wav::compare_capture(&rendered, reference).unwrap(), 18_667);
 }

@@ -117,7 +117,9 @@ class Demo:
         return result.stdout.strip()
 
     def rust_checks(self):
-        self.command([RUNTIME / "mpc1000-a01-tests"])
+        test_report = self.command([RUNTIME / "mpc1000-a01-tests"])
+        passed = re.search(r"test result: ok\. (\d+) passed;", test_report)
+        test_summary = f"{passed[1]} tests passed." if passed else "Rust tests passed."
         outcomes = []
         for key, (name, reference, frames) in FIXTURES.items():
             source = RUST_FIXTURES / f"{name}.wav"
@@ -126,7 +128,7 @@ class Demo:
                           "--trigger", "290", "--frames", str(frames)])
             outcomes.append(self.command([RUNTIME / "mpc1000-a01", "verify", target,
                                           RUST_FIXTURES / f"{reference}.wav"]))
-        return f"7 tests passed. All {len(outcomes)} rendered WAVs match their emulator references sample for sample."
+        return f"{test_summary} All {len(outcomes)} rendered WAVs match their emulator references sample for sample."
 
     def strike(self, source):
         target = self.run / f"strike-{secrets.token_hex(6)}.wav"

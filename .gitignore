@@ -7,3 +7,8 @@ target/
 *.img
 *.qcow2
 mpc1kv2.bin
+
+/emulator/emu/mpc2500emu*
+
+*.als
+*.component/

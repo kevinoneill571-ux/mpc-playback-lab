@@ -1,6 +1,5 @@
 // The voice and mixer advance their gains on separate 32-frame block clocks.
 const BLOCK: usize = 32;
-const VOICE_LEVEL: i32 = 0x7f7f;
 const MIXER_LEVEL: i32 = 1448;
 const MIXER_STEP: i32 = 2378;
 const MIXER_BLOCKS: usize = 14;
@@ -29,9 +28,14 @@ impl EndFade {
         }
     }
 
-    pub(super) fn voice_gain(&mut self, frame: usize, attack_gain: impl FnOnce(usize) -> i32) -> i32 {
+    pub(super) fn voice_gain(
+        &mut self,
+        frame: usize,
+        level: i32,
+        attack_gain: impl FnOnce(usize, i32) -> i32,
+    ) -> i32 {
         if frame <= self.voice_start {
-            return attack_gain(frame);
+            return attack_gain(frame, level);
         }
         // One frame of delay in the voice DSP pipeline. Shift both endpoints
         // before interpolating, as the firmware's fractional multiply does.
@@ -41,8 +45,8 @@ impl EndFade {
             self.envelope = self.next_envelope;
             self.next_envelope = release_step(self.envelope);
         }
-        let start = (self.envelope >> 16) * VOICE_LEVEL * 2;
-        let end = (self.next_envelope >> 16) * VOICE_LEVEL * 2;
+        let start = (self.envelope >> 16) * level * 2;
+        let end = (self.next_envelope >> 16) * level * 2;
         (start + ((end - start) >> 5) * within_block as i32) >> 16
     }
 
